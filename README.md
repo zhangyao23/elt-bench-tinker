@@ -1,42 +1,37 @@
-# ELT-Bench + Tinker RLVR starter
+# ELT-Bench on Tinker
 
-A stateful tool environment and Tinker training recipe for the official **shipping** task. The model configures extraction/loading, queries and transforms warehouse data, uses execution feedback, and explicitly submits a replayable pipeline. Rewards come from actual warehouse results.
+I built a [Tinker training environment](elt_tinker/cookbook_env.py) for the [ELT-Bench](https://github.com/uiuc-kang-lab/ELT-Bench) shipping task. An agent loads data from five sources and writes SQL to build two tables, `trucks` and `drivers`.
 
-**Start here:** [implementation design](docs/implementation_design.md) → [reviewer guide](docs/reviewer_guide.md) → [validation and limits](docs/verification.md).
+The grader scores a clean replay. When the agent submits its pipeline, the grader clears the warehouse, loads the sources again, and reruns the SQL. The fraction of required columns that match the reference becomes the reward for [training](elt_tinker/recipe.py).
 
-The default `main` branch contains the maintained implementation and documentation. The immutable [`starter-delivery-20261013`](https://github.com/zhangyao23/elt-bench-tinker/tree/starter-delivery-20261013) tag preserves package **0.3.1** and its frozen documentation. Earlier baseline: [`starter-baseline-20261010`](https://github.com/zhangyao23/elt-bench-tinker/tree/starter-baseline-20261010).
+## Try the grader
 
-## Credential-free quick start
+The local demo uses DuckDB and two CSV files. It runs without cloud credentials or a model. From the repository root, run these commands in a Python 3.11+ virtual environment.
 
-Verified with Python 3.13.9 and uv on Windows PowerShell:
-
-```powershell
-uv venv .venv
-uv pip sync --python .venv/Scripts/python.exe requirements-local.lock
-uv pip install --python .venv/Scripts/python.exe -e .
-.venv/Scripts/python.exe -m elt_tinker.local_integration --output runs/local_01
+```bash
+python -m pip install -e .
+python -m elt_tinker.local_integration --output runs/local_01
 ```
 
-Use a new output directory. Expected: `PASS`, correct/incorrect pipeline rewards **1 / 0.75**, and correct independent-process replay **1**. This executes extraction, DuckDB loading, SQL error/repair, submission and grading without cloud credentials or model calls. Cloud preparation, rollout, training and cleanup commands are in the [reviewer guide](docs/reviewer_guide.md).
+Choose a fresh output directory each time. The [example](elt_tinker/local_fixture.py) asks for each customer's ID, name, order total, and order count. Alice's two orders are worth 10 and 20. Change one expression in the query and you get two different scores.
 
-## Observed validation
+| Expression for `total` | Alice's total | Matching columns | Reward |
+| --- | ---: | ---: | ---: |
+| `COALESCE(SUM(o.amount), 0)` | 30 | 4/4 | 1.00 |
+| `0` | 0 | 3/4 | 0.75 |
 
-| Check | Result and scope |
-|---|---|
-| Local integration | Frozen 0.3.1: **90 native tests**, Lint, build, clean installed-wheel integration and independent replay passed. Minimal CI omits optional cookbook checks. |
-| Official credentialed rollout | Public **Qwen/Qwen3.5-9B**, shipping/Snowflake: **16/16 required columns, R1**, independently replayed. One task and one successful sample. |
-| Real Tinker RL optimization | **One acknowledged update**, four real trajectories, execution rewards **[0, 0.875, 0, 0.9375]**, nonzero advantages, **39,631 action tokens**. |
-| Post-update evaluation | One checkpoint rollout reached **24 turns without submission: R0**. No RL improvement has been demonstrated. |
+Both queries run. The second gets partial credit because it still returns the right IDs, names, and order counts. You can compare the two `summary.csv` files in `runs/local_01/{correct,wrong}/warehouse_results/`.
 
-Recommended rollout: public model, field coverage enabled, compaction and year hints disabled. See [frozen settings](docs/frozen_release.md), [three-arm results](docs/ablation_results_20261010.md) and [post-update evaluation](docs/post_training_evaluation_20261013.md). Single-sample comparisons do not establish success rates or causal effects.
+The demo also replays the correct pipeline in a separate Python process. Look for `PASS` in the terminal and `reward=1.0` in the `independent_replay` field of `runs/local_01/acceptance.json`.
 
-## Implementation and boundaries
+## What gets replayed?
 
-- Five native sources: PostgreSQL, MongoDB, S3, HTTP API and Parquet. DuckDB is the local destination; Snowflake is the official destination. Destination adapters isolate warehouse operations.
-- Submission verifies raw contents, replays the pipeline from an empty warehouse with a fresh reader, and queries results using pinned official evaluation logic. Invalid infrastructure samples are excluded from training.
-- SQL restrictions, warehouse roles and episode schemas protect credentials and references. Shared Snowflake-role isolation partly relies on AST checks; public benchmark memorization remains possible.
-- Native loading replaces the paper's Airbyte control plane. This starter does not claim full-benchmark replication, a new RL algorithm or proven optimization benefits.
+The [demo](elt_tinker/local_integration.py) deliberately queries `o.missing` before fixing it to `o.amount`. Open `runs/local_01/correct/pipeline.json` and you'll only see the repaired SQL. The [environment](elt_tinker/environment.py) records the load configuration and successful transformations, leaving exploratory queries and failed attempts out of the replay.
 
-[Document index](docs/README.md) · [Historical records](docs/archive/README.md) · [Pinned sources and licenses](THIRD_PARTY.md)
+## Running the shipping task
 
-Credentials, private run traces, downloaded task data, professor communications and personal records are excluded from Git. The repository remains private; publication and professor access are the owner's decision.
+The full task loads data from PostgreSQL, MongoDB, S3, an HTTP API, and Parquet files into Snowflake. I used native readers in place of Airbyte and kept the benchmark's column comparison logic. The [setup guide](docs/reviewer_guide.md) covers credentials, running an episode, training, and cleanup. If you share a Snowflake role, read the [notes on SQL validation and isolation](docs/implementation_design.md) first.
+
+In one [Qwen3.5-9B run](docs/ablation_results_20261010.md), the submitted pipeline reproduced all 16 required columns. After one Tinker update on four trajectories, the [checkpoint run](docs/post_training_evaluation_20261013.md) used all 24 turns without submitting a pipeline. It scored zero because there was no submission to grade. With only one run in each condition, I can't draw a conclusion about whether training improved performance.
+
+[Validation notes](docs/verification.md) · [Experiment settings](docs/frozen_release.md) · [Version 0.3.1](https://github.com/zhangyao23/elt-bench-tinker/tree/starter-delivery-20261013) · [Sources and attribution](THIRD_PARTY.md) · [CC BY-SA 4.0](LICENSE)
