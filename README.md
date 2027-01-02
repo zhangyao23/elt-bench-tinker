@@ -1,8 +1,10 @@
 # ELT-Bench on Tinker
 
-I built a [Tinker training environment](elt_tinker/cookbook_env.py) for the [ELT-Bench](https://github.com/uiuc-kang-lab/ELT-Bench) shipping task. An agent loads data from five sources and writes SQL to build two tables, `trucks` and `drivers`.
+Can an agent reproduce the tables it just built?
 
-The grader scores a clean replay. When the agent submits its pipeline, the grader clears the warehouse, loads the sources again, and reruns the SQL. The fraction of required columns that match the reference becomes the reward for [training](elt_tinker/recipe.py).
+During an [ELT-Bench](https://github.com/uiuc-kang-lab/ELT-Bench) task, an agent explores five data sources, writes SQL, and revises its queries as it encounters errors. By the end of the task, the warehouse may contain the correct tables. Whether the submitted pipeline can recreate them is a separate question.
+
+I built a [Tinker environment](elt_tinker/cookbook_env.py) that clears the warehouse and reruns the submitted pipeline from the original sources. Each correctly reproduced column contributes to the agent’s [reward](elt_tinker/recipe.py).
 
 ## Try the grader
 
